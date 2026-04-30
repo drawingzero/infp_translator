@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>양프피 말투 번역기 🐑🗣️</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans KR', sans-serif;
+    background: #f0f0f0; min-height: 100vh; padding: 24px 16px; color: #1a1a1a;
+  }
+  h1 { text-align: center; font-size: 20px; font-weight: 700; margin-bottom: 6px; }
+  .subtitle { text-align: center; font-size: 13px; color: #888; margin-bottom: 20px; }
+  .card {
+    background: #fff; border-radius: 16px; padding: 20px;
+    max-width: 480px; margin: 0 auto 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+  }
+  .section-label { font-size: 12px; font-weight: 600; color: #888; letter-spacing: 0.04em; margin-bottom: 10px; text-transform: uppercase; }
+  .members { display: flex; flex-wrap: wrap; gap: 8px; }
+  .member-btn {
+    padding: 7px 14px; border-radius: 20px; border: 1.5px solid #e0e0e0;
+    background: #fafafa; color: #444; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: all 0.15s; font-family: inherit;
+  }
+  .member-btn:hover { background: #f0f0f0; border-color: #ccc; }
+  .member-btn.active { background: #fee500; border-color: #e6cf00; color: #1a1a1a; font-weight: 700; }
+  .profile-card {
+    background: #fffde7; border-radius: 12px; padding: 14px 16px;
+    margin-top: 14px; display: none; border: 1px solid #fdf0a0;
+  }
+  .profile-card.show { display: block; }
+  .profile-name { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+  .profile-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+  .tag { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #fff; border: 1px solid #e8d800; color: #888; }
+  .profile-desc { font-size: 13px; color: #555; line-height: 1.6; }
+  textarea {
+    width: 100%; padding: 12px 14px; font-size: 15px; font-family: inherit;
+    border: 1.5px solid #e0e0e0; border-radius: 12px; background: #fafafa;
+    color: #1a1a1a; resize: none; outline: none; line-height: 1.6; height: 84px; transition: border-color 0.15s;
+  }
+  textarea:focus { border-color: #fee500; background: #fff; }
+  .translate-btn {
+    width: 100%; padding: 13px; font-size: 15px; font-family: inherit; font-weight: 700;
+    border: none; border-radius: 12px; background: #fee500; color: #1a1a1a;
+    cursor: pointer; transition: all 0.15s; margin-top: 10px;
+  }
+  .translate-btn:hover { background: #f5da00; transform: translateY(-1px); }
+  .translate-btn:active { transform: translateY(0); }
+  .result-card {
+    background: #fff; border-radius: 16px; padding: 20px; max-width: 480px;
+    margin: 0 auto; box-shadow: 0 2px 8px rgba(0,0,0,0.06); display: none;
+  }
+  .result-card.show { display: block; }
+  .result-label { font-size: 12px; font-weight: 600; color: #888; letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 12px; }
+  .chat-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .bubble {
+    background: #fee500; color: #1a1a1a; border-radius: 14px 14px 14px 4px;
+    padding: 10px 14px; font-size: 15px; line-height: 1.6;
+    display: inline-block; max-width: 85%; align-self: flex-start;
+    word-break: break-word; animation: popIn 0.18s ease;
+  }
+  @keyframes popIn { from{opacity:0;transform:translateY(4px)} to{opacity:1;transform:translateY(0)} }
+</style>
+</head>
+<body>
+
+<h1>양프피 말투 번역기 🐑🗣️</h1>
+<p class="subtitle">그 사람이 말한다면 어떻게 말할까?</p>
+
+<div class="card">
+  <div class="section-label">멤버 선택</div>
+  <div class="members" id="members"></div>
+  <div class="profile-card" id="profileCard">
+    <div class="profile-name" id="profileName"></div>
+    <div class="profile-tags" id="profileTags"></div>
+    <div class="profile-desc" id="profileDesc"></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="section-label">변환할 문장</div>
+  <textarea id="inputText" placeholder="배고프다 / 오늘 진짜 힘들었어 / 뭐해?" maxlength="200"></textarea>
+  <button class="translate-btn" id="translateBtn">번역하기 ✨</button>
+</div>
+
+<div class="result-card" id="resultCard">
+  <div class="result-label" id="resultLabel">번역 결과</div>
+  <div class="chat-wrap" id="chatWrap"></div>
+</div>
+
+<script>
+// ── 공통 헬퍼 ──────────────────────────────────────────
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+// 문장을 maxWords 단위로 쪼갬
+function splitSentence(text, maxWords) {
+  const sents = text.split(/(?<=[.?!,~])\s*/g).filter(s => s.trim());
+  const result = [];
+  for (const s of sents) {
+    const words = s.trim().split(' ');
+    if (words.length <= maxWords) {
+      result.push(s.trim());
+    } else {
+      for (let i = 0; i < words.length; i += maxWords) {
+        const chunk = words.slice(i, i + maxWords).join(' ');
+        if (chunk.trim()) result.push(chunk.trim());
+      }
+    }
+  }
+  return result.length ? result : [text.trim()];
+}
+
+// 어미 공통 치환
+function baseReplace(text) {
+  return text
+    .replace(/먹었어/g, '먹었어')
+    .replace(/이에요/g, '이야')
+    .replace(/입니다/g, '이야')
+    .replace(/해요/g, '해')
+    .replace(/있어요/g, '있어')
+    .replace(/없어요/g, '없어')
+    .replace(/했어요/g, '했어')
+    .replace(/가요/g, '가')
+    .replace(/왔어요/g, '왔어');
+}
+
+// ── 멤버 정의 ───────────────────────────────────────────
+const members = [
+
+  // ①디토
+  {
+    name: "디토", rank: 1,
+    tags: ["서울/남", "17,399개", "대화왕 & 관찰자"],
+    desc: "문장을 2~4단어로 잘게 쪼개 연속 발사. '오우', '와우와우와루', '있지있지' 감탄사. '~쓰' 독특한 어미. ㅋ 40개도 기본.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프네');
+      text = text.replace(/힘들었어/g, '힘들었네 진짜');
+      text = text.replace(/맛있다/g, '맛있네');
+      text = text.replace(/맛있어/g, '맛있네');
+      text = text.replace(/좋다/g, '좋네');
+      text = text.replace(/좋아/g, '좋네');
+      text = text.replace(/모르겠다/g, '모르겠네');
+      text = text.replace(/피곤하다/g, '피곤하네');
+      text = text.replace(/힘들다/g, '힘드네');
+      text = text.replace(/귀찮다/g, '귀찮네');
+      text = text.replace(/재밌다/g, '재밌네');
+      text = text.replace(/슬프다/g, '슬프네');
+      text = text.replace(/기쁘다/g, '기쁘네');
+      text = text.replace(/신기하다/g, '신기하네');
+      text = text.replace(/이야$/g, '이지');
+      text = text.replace(/야$/g, '지');
+      text = text.replace(/어\?$/g, '지?');
+      text = text.replace(/진짜/g, '진짜');
+
+      const intros = ['오우', '와우와우와우', '있지있지', '어어', '오호'];
+      const chunks = splitSentence(text, 3);
+      const result = [pick(intros), ...chunks];
+
+      // 관찰자 코멘트
+      const comments = [
+        '역시 그렇지 뭐',
+        '뭐 그럴수도있지',
+        '어어 그래서?',
+        '오 그렇구나',
+        '그게그렇지',
+      ];
+      result.push(pick(comments));
+      return result;
+    }
+  },
+
+  // ②신기
+  {
+    name: "신기", rank: 2,
+    tags: ["인천/여", "15,668개", "단발마 단문 + 공부강박"],
+    desc: "한 단어짜리 메시지 폭발. 모음/자음 늘여쓰기. ☆ 포인트. '큰일이야', 'ㅍ ㅍ ..' 특유 표현. 노래가사 흥얼거림.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고파아아아아');
+      text = text.replace(/힘들었어/g, '힘들었어아아아아');
+      text = text.replace(/맛있다/g, '맛있겠다아아아');
+      text = text.replace(/맛있어/g, '맛있겠다아아');
+      text = text.replace(/좋다/g, '좋아아아아');
+      text = text.replace(/좋아$/g, '좋아아아아☆');
+      text = text.replace(/모르겠다/g, '모르겠어ㅠㅠ');
+      text = text.replace(/뭐해/g, '뭐해이야☆');
+      text = text.replace(/진짜/g, '진짜아아');
+      text = text.replace(/피곤하다/g, '피곤해아아아');
+      text = text.replace(/힘들다/g, '힘들어아아아ㅠ');
+      text = text.replace(/슬프다/g, '슬퍼어어어ㅠㅠ');
+      text = text.replace(/기쁘다/g, '기뻐아아아아아☆');
+      text = text.replace(/재밌다/g, '재밌겠다아아아');
+      text = text.replace(/귀찮다/g, '귀찮아아아아ㅠ');
+      text = text.replace(/어$/g, '어ㅡ');
+      text = text.replace(/다$/g, '다ㅡ');
+
+      const chunks = splitSentence(text, 2);
+      const suffixes = [
+        '큰일이야',
+        'ㅍ ㅍ ..',
+        'ㅠㅠ...',
+        '우우웅웅',
+        '야호오☆',
+        '껄껄',
+      ];
+      return [...chunks, pick(suffixes)];
+    }
+  },
+
+  // ③뭉탱
+  {
+    name: "뭉탱", rank: 3,
+    tags: ["서울/여", "9,479개", "따뜻한 공감러"],
+    desc: "'굿모닝닝!!!', '칭구들', ~당 어미. 상대 말에 부연 공감. ㅎㅎ 선호. 안부 챙기기 달인.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프당ㅠ');
+      text = text.replace(/힘들었어/g, '힘들었겠다ㅠ 그랬구나');
+      text = text.replace(/맛있다/g, '맛있겠당!!');
+      text = text.replace(/맛있어/g, '맛있겠당 ㅎㅎ');
+      text = text.replace(/좋다/g, '좋당!!');
+      text = text.replace(/좋아$/g, '좋당ㅎㅎ');
+      text = text.replace(/모르겠다/g, '모르겠당 나도ㅎㅎ');
+      text = text.replace(/뭐해/g, '뭐해??');
+      text = text.replace(/진짜/g, '진짜진짜');
+      text = text.replace(/피곤하다/g, '피곤하겠당ㅠ');
+      text = text.replace(/힘들다/g, '힘들겠당ㅠ');
+      text = text.replace(/슬프다/g, '슬프당ㅠ');
+      text = text.replace(/기쁘다/g, '기쁘당!!');
+      text = text.replace(/재밌다/g, '재밌겠당 ㅎㅎ');
+      text = text.replace(/귀찮다/g, '귀찮겠당ㅠ');
+
+      const chunks = splitSentence(text, 7);
+
+      const empathy = [
+        '맞아 나도 그래ㅎㅎ',
+        '어머 그랬구나ㅠ',
+        '나도 알거같아!!',
+        '완전 공감이야ㅎㅎ',
+        '이 짧은 말에 많은게 담겨있는게 느껴져ㅠ',
+        '그치그치 그럴수있지ㅎㅎ',
+        '그럴땐 물도 마시고 스트레칭도 해줘야해!!',
+      ];
+      const care = [
+        '밥은 먹었어?',
+        '따시게 입어야해!',
+        '몸 챙겨~',
+        '오늘 수고했어ㅎㅎ',
+      ];
+      return [...chunks, pick(empathy), pick(care)];
+    }
+  },
+
+  // ④콘
+  {
+    name: "콘", rank: 4,
+    tags: ["서울/여", "9,688개", "받침탈락 오타 + 주제 점프"],
+    desc: "메시지 2~3단어씩 폭발. 먹엇어·잇어·업어·햇어 고유 오타. 아진짜?? 강한 리액션. 에피소드 폭탄.",
+    translate(text) {
+      text = baseReplace(text);
+      // 콘 고유 오타
+      text = text.replace(/먹었어/g, '먹엇어');
+      text = text.replace(/있어/g, '잇어');
+      text = text.replace(/없어/g, '업어');
+      text = text.replace(/했어/g, '햇어');
+      text = text.replace(/됐어/g, '됏어');
+      text = text.replace(/봤어/g, '봣어');
+      text = text.replace(/좋았어/g, '조왓어');
+      text = text.replace(/맛있었/g, '맛잇엇');
+      text = text.replace(/맛있어/g, '맛잇어');
+      text = text.replace(/맛있다/g, '맛잇어');
+      text = text.replace(/배고프다/g, '배고프다고');
+      text = text.replace(/힘들었어/g, '힘들엇어');
+      text = text.replace(/좋다/g, '조아');
+      text = text.replace(/좋아$/g, '조아');
+      text = text.replace(/모르겠다/g, '모르겟어');
+      text = text.replace(/피곤하다/g, '피곤해');
+      text = text.replace(/힘들다/g, '힘드네');
+      text = text.replace(/슬프다/g, '슬퍼');
+      text = text.replace(/기쁘다/g, '기뻐');
+      text = text.replace(/재밌다/g, '재밋어');
+      text = text.replace(/귀찮다/g, '귀찮어');
+      text = text.replace(/진짜/g, '진짜');
+
+      const chunks = splitSentence(text, 2);
+
+      const reactions = ['아진짜??', '헐', '오오오', '아니근데진짜'];
+      const endings = ['개웃겨 ㅋㅋㅋㅋ', '글쿠나', '호오', '마즈', 'ㅋㅋㅋㅋㅋㅋㅋㅋㅌㅌㅌㅌ'];
+      const jumps = [
+        '아근데 나는',
+        '근데 생각해보니싸',
+        '아니근데',
+        '그거알아?',
+      ];
+      return [pick(reactions), ...chunks, pick(jumps), pick(endings)];
+    }
+  },
+
+  // ⑤로사
+  {
+    name: "로사", rank: 5,
+    tags: ["인천/여", "6,916개", "먹방정보통 + 긍정리액션"],
+    desc: "~당, ~ㄷ, ~이구나 어미. ㅎㅎ 기본 습관. 앜ㅋㅋ 특유 웃음. 음식 정보 자세히 공유. 이모지 섞기.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프당 ㅎㅎ');
+      text = text.replace(/힘들었어/g, '힘들었겠다ㅠㅜ');
+      text = text.replace(/맛있다/g, '맛있겠다이이이~');
+      text = text.replace(/맛있어/g, '맛있겠당 ㅎㅎ');
+      text = text.replace(/좋다/g, '좋당 ㅎㅎ');
+      text = text.replace(/좋아$/g, '좋당~~');
+      text = text.replace(/모르겠다/g, '모르겠어 ㅎㅎ');
+      text = text.replace(/뭐해/g, '뭐해~~?');
+      text = text.replace(/진짜/g, '진짜');
+      text = text.replace(/피곤하다/g, '피곤하겠다ㅠㅜ');
+      text = text.replace(/힘들다/g, '힘들겠당ㅠ');
+      text = text.replace(/슬프다/g, '슬프당ㅠㅜ');
+      text = text.replace(/기쁘다/g, '기쁘당 ㅎㅎ');
+      text = text.replace(/재밌다/g, '재밌겠다이이~');
+      text = text.replace(/귀찮다/g, '귀찮겠당ㅠ');
+
+      const chunks = splitSentence(text, 6);
+
+      const foodQs = [
+        '뭐 먹었어?',
+        '밥은 먹었어?',
+        '저녁 뭐 먹을거야~~?',
+        '맛있는거 먹어야겠네 ㅎㅎ',
+        '근처에 맛있는데 없어?',
+      ];
+      const reactions = [
+        '앜ㅋㅋㅋㅋ',
+        '오오 그렇구나~~',
+        '굿몽 굿몽',
+        '와 대박사건!!',
+        '어므나~~',
+      ];
+      return [...chunks, pick(reactions), pick(foodQs)];
+    }
+  },
+
+  // ⑥다다
+  {
+    name: "다다", rank: 6,
+    tags: ["서울/여", "4,236개", "ㅋ폭탄 + 말줄임 퀸"],
+    desc: "웃을 때 ㅋ 최소 13개 이상. ,,, 말줄임 자주. 아웃겨·앜ㅋㅋ 특유 웃음. 나두·진짜·근데 입버릇. 쉿,,, 갑자기 비밀유지.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프네,,,');
+      text = text.replace(/힘들었어/g, '힘들었겠다,,, 진짜');
+      text = text.replace(/맛있다/g, '맛있겠다이야ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/맛있어/g, '맛있겠다이야ㅋㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/좋다/g, '좋네이야ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/좋아$/g, '좋네이야ㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/모르겠다/g, '모르겠는데,,,');
+      text = text.replace(/뭐해/g, '뭐해이야');
+      text = text.replace(/진짜/g, '진짜');
+      text = text.replace(/피곤하다/g, '피곤하네,,,');
+      text = text.replace(/힘들다/g, '힘들겠다,,, 진짜');
+      text = text.replace(/슬프다/g, '슬프네,,,');
+      text = text.replace(/기쁘다/g, '기쁘네이야ㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/재밌다/g, '재밌겠다이야ㅋㅋㅋㅋㅋㅋㅋ');
+      text = text.replace(/귀찮다/g, '귀찮겠다,,, 나도 그래');
+
+      const chunks = splitSentence(text, 5);
+      const intros = [
+        'ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ',
+        '아웃겨ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ',
+        '앜ㅋㅋㅋㅋㅋㅋㅋㅋ',
+        'ㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋㅋ',
+      ];
+      const outros = [
+        '나두 그랬는데,,,',
+        '근데 진짜,,,',
+        '아 세상에,,, 나도나도',
+        '쉿,,, 나만 알고있어',
+        '진짜 첨들어 이런얘기ㅋㅋㅋㅋㅋㅋ',
+        '억울해ㅠ 나도,,,',
+      ];
+      return [pick(intros), ...chunks, pick(outros)];
+    }
+  },
+
+  // ⑦페퍼
+  {
+    name: "페퍼", rank: 7,
+    tags: ["경기/남", "4,035개", "건조한 팩폭러"],
+    desc: "짧고 건조한 문장. ~잖아, ~거지, ~하냐 논리형 어미. 갑자기 격식체. 극적 타이밍 공백 활용. ㅋㅋㅋ 5개.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프잖아');
+      text = text.replace(/힘들었어/g, '힘들었지 그게');
+      text = text.replace(/맛있다/g, '맛있는거지');
+      text = text.replace(/맛있어/g, '맛있는거지');
+      text = text.replace(/좋다/g, '좋잖아');
+      text = text.replace(/좋아$/g, '좋잖아');
+      text = text.replace(/모르겠다/g, '모르겠지 사실');
+      text = text.replace(/뭐해/g, '뭐해 지금');
+      text = text.replace(/진짜/g, '진짜로');
+      text = text.replace(/피곤하다/g, '피곤하잖아');
+      text = text.replace(/힘들다/g, '힘들지 그게');
+      text = text.replace(/슬프다/g, '슬프잖아 그거');
+      text = text.replace(/기쁘다/g, '기쁜거지 뭐');
+      text = text.replace(/재밌다/g, '재밌는거지');
+      text = text.replace(/귀찮다/g, '귀찮잖아 그게');
+
+      const chunks = splitSentence(text, 4);
+
+      const openers = ['아니', '근데', '그러니까'];
+      const midPause = ['잠시만.', '기다려', '왔어'];
+      const enders = [
+        '그렇지 않니ㅋㅋㅋㅋㅋ',
+        '웃기고있네 진짜',
+        '어떻게 그게 말이 돼',
+        '그럼 됐지 뭐',
+        '돌겠다 이제',
+        '결론부터 딱 말해줄게',
+      ];
+      return [pick(openers), ...chunks, pick(midPause), pick(enders)];
+    }
+  },
+
+  // ⑧판다
+  {
+    name: "판다", rank: 8,
+    tags: ["서울/남", "3,945개", "붙여쓰기 & 감성 집돌이"],
+    desc: "띄어쓰기 거의 없음. 얼릉·마니·맛잇·갓어·봣어 귀여운 오타. 아싸링링·미쳣다링·뺴앰. 짧은 감탄: 크...·와씨·오...역시.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/빨리/g, '얼릉');
+      text = text.replace(/많이/g, '마니');
+      text = text.replace(/맛있/g, '맛잇');
+      text = text.replace(/먹었/g, '먹엇');
+      text = text.replace(/봤/g, '봣');
+      text = text.replace(/좋았/g, '조왓');
+      text = text.replace(/갔/g, '갓');
+      text = text.replace(/왔/g, '왓');
+      text = text.replace(/있/g, '잇');
+      text = text.replace(/없/g, '업');
+      text = text.replace(/배고프다/g, '배고프넹');
+      text = text.replace(/힘들었어/g, '힘들엇구만');
+      text = text.replace(/맛있다/g, '맛잇타');
+      text = text.replace(/좋다/g, '조타');
+      text = text.replace(/좋아$/g, '조아');
+      text = text.replace(/모르겠다/g, '모르겟넹');
+      text = text.replace(/뭐해/g, '뭐해잉');
+      text = text.replace(/피곤하다/g, '피곤하넹');
+      text = text.replace(/힘들다/g, '힘드넹');
+      text = text.replace(/슬프다/g, '슬프넹');
+      text = text.replace(/기쁘다/g, '기쁘넹');
+      text = text.replace(/재밌다/g, '재밋넹');
+      text = text.replace(/귀찮다/g, '귀찮넹');
+
+      // 전체 붙여쓰기
+      const noSpace = text.replace(/ /g, '');
+
+      const intros = ['아싸링링', '미쳣다링', '오...역시', '크...', '와씨'];
+      const outros = [
+        '얼릉해봐ㅋㅋㅋㅋㅋㅋㅋ',
+        '마니마니해봐ㅋㅋㅋㅋㅋ',
+        '부자돼자우리ㅋㅋㅋㅋㅋ',
+        '뺴앰뺴앰',
+        '겟앰ㅋㅋㅋㅋㅋ',
+      ];
+      return [pick(intros), noSpace, pick(outros)];
+    }
+  },
+
+  // ⑨키위
+  {
+    name: "키위", rank: 9,
+    tags: ["서울/여", "2,950개", "물결+괄호 긍정에너지"],
+    desc: "~~~ 물결 무조건 붙임. (꺄)·(엄지척)·(단호) 괄호 표현. ㅋㅎㅋㅎ 웃음. 화이탱탱탱구리·갱츈 독특한 단어. 부산 사투리 가끔.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/배고프다/g, '배고프당~~~');
+      text = text.replace(/힘들었어/g, '힘들었겠당ㅠㅠ');
+      text = text.replace(/맛있다/g, '맛있겠당~~~');
+      text = text.replace(/맛있어/g, '마딛겠당 ㅋㅋㅋ');
+      text = text.replace(/좋다/g, '조아당~~~');
+      text = text.replace(/좋아$/g, '조아당~~~');
+      text = text.replace(/모르겠다/g, '모르겠당~~~');
+      text = text.replace(/뭐해/g, '뭐해~~~?');
+      text = text.replace(/진짜/g, '진짜로');
+      text = text.replace(/피곤하다/g, '피곤하당ㅠㅠ');
+      text = text.replace(/힘들다/g, '힘들당ㅠ');
+      text = text.replace(/슬프다/g, '슬프당ㅠㅠ');
+      text = text.replace(/기쁘다/g, '기쁘당~~~(꺄)');
+      text = text.replace(/재밌다/g, '재밌겠당~~~');
+      text = text.replace(/귀찮다/g, '귀찮당ㅠ');
+
+      // 어미에 ~~ 추가
+      text = text.replace(/이야$/g, '이당~~');
+      text = text.replace(/야$/g, '당~~');
+      text = text.replace(/어$/g, '엉~~');
+
+      const chunks = splitSentence(text, 5);
+
+      const parenthesis = ['(꺄)', '(엄지척)', '(단호)', '(여유)'];
+      const specials = [
+        '화이탱탱탱구리!!',
+        '갱츈갱츈~~',
+        '오왕~~',
+        '굿굿 ㅋㅎㅋㅎ',
+        '우따유~~~',
+        '머슨향이야!?!',
+      ];
+      const dialects = [
+        '마 그럼 머라도 해야지~~',
+        '됏제~~~',
+        '마찌마찌~~',
+        '기마이!',
+        '쓸새럼아~~',
+      ];
+      return [...chunks, pick(parenthesis), pick(specials), pick(dialects)];
+    }
+  },
+
+  // ⑩흑우
+  {
+    name: "흑우", rank: 10,
+    tags: ["서울/남", "1,957개", "담담한 자기고백 + 자기혐오유머"],
+    desc: "담담하게 본인 얘기. ㅋ 딱 하나. 먹엇어·봣어·햣는데 오타. '헣', '하' 한숨 감탄. 나란녀석·나약한놈 자기혐오 유머. 담배 언급.",
+    translate(text) {
+      text = baseReplace(text);
+      text = text.replace(/먹었어/g, '먹엇어');
+      text = text.replace(/봤어/g, '봣어');
+      text = text.replace(/했어/g, '햣어');
+      text = text.replace(/있었/g, '잇엇');
+      text = text.replace(/없었/g, '업엇');
+      text = text.replace(/좋았/g, '조왓');
+      text = text.replace(/배고프다/g, '배고프네 나');
+      text = text.replace(/힘들었어/g, '힘들엇겠다...');
+      text = text.replace(/맛있다/g, '맛잇겠다');
+      text = text.replace(/맛있어/g, '맛잇엇어 ㅋ');
+      text = text.replace(/좋다/g, '좋은것같아');
+      text = text.replace(/좋아$/g, '좋은거같아');
+      text = text.replace(/모르겠다/g, '모르겠어...');
+      text = text.replace(/뭐해/g, '뭐해 지금');
+      text = text.replace(/진짜/g, '진짜');
+      text = text.replace(/피곤하다/g, '피곤하네 나');
+      text = text.replace(/힘들다/g, '힘드네 진짜');
+      text = text.replace(/슬프다/g, '슬프네...');
+      text = text.replace(/기쁘다/g, '기쁜것같아 ㅋ');
+      text = text.replace(/재밌다/g, '재밋겠다');
+      text = text.replace(/귀찮다/g, '귀찮네...');
+
+      const chunks = splitSentence(text, 4);
+
+      const selfDep = [
+        '나란녀석',
+        '나약한놈',
+        '인간은 왜이리 나약할까',
+        '필멸자여서 서러운 하루다',
+        '헣',
+        '극복해야할것들이 많아',
+      ];
+      const enders = [
+        'ㅋ',
+        '뭐 그렇지ㅋ',
+        '어쩔수없지ㅋ',
+        '이말이올시다',
+        '오히려좋아',
+      ];
+      return ['나', ...chunks, pick(selfDep), pick(enders)];
+    }
+  }
+
+];
+
+// ── UI 로직 ────────────────────────────────────────────
+let selected = null;
+
+function renderMembers() {
+  const wrap = document.getElementById('members');
+  wrap.innerHTML = '';
+  members.forEach((m, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'member-btn';
+    btn.textContent = `${m.rank}위 ${m.name}`;
+    btn.onclick = () => selectMember(i);
+    wrap.appendChild(btn);
+  });
+}
+
+function selectMember(i) {
+  selected = i;
+  document.querySelectorAll('.member-btn').forEach((b, j) => {
+    b.classList.toggle('active', j === i);
+  });
+  const m = members[i];
+  document.getElementById('profileName').textContent = `${m.rank}위 ${m.name}`;
+  document.getElementById('profileTags').innerHTML = m.tags.map(t => `<span class="tag">${t}</span>`).join('');
+  document.getElementById('profileDesc').textContent = m.desc;
+  document.getElementById('profileCard').classList.add('show');
+  document.getElementById('resultCard').classList.remove('show');
+}
+
+function doTranslate() {
+  if (selected === null) { alert('멤버를 먼저 선택해줘!'); return; }
+  const text = document.getElementById('inputText').value.trim();
+  if (!text) { alert('변환할 문장을 입력해줘~'); return; }
+
+  const m = members[selected];
+  const lines = m.translate(text);
+
+  document.getElementById('resultLabel').textContent = `${m.name}이(가) 말한다면...`;
+  document.getElementById('chatWrap').innerHTML = lines
+    .filter(l => l && l.trim())
+    .map(l => `<div class="bubble">${l.trim()}</div>`)
+    .join('');
+  document.getElementById('resultCard').classList.add('show');
+}
+
+renderMembers();
+document.getElementById('translateBtn').addEventListener('click', doTranslate);
+</script>
+</body>
+</html>
